@@ -239,10 +239,10 @@ int main(int argc, char **argv) {
     }) | or_die;
     // stress and von Mises stress
     auto stress = mfem_mgis::make_shared<mfem_mgis::PartialQuadratureFunction>(
-                      ctx, m.getPartialQuadratureSpacePointer(), 4) |
+                      ctx, m.getPartialQuadratureSpace(), 4) |
                   or_die;
     auto vmises = mfem_mgis::make_shared<mfem_mgis::PartialQuadratureFunction>(
-                      ctx, m.getPartialQuadratureSpacePointer(), 1) |
+                      ctx, m.getPartialQuadratureSpace(), 1) |
                   or_die;
     auto nodal_stress =
         mfem_mgis::make_shared<mfem_mgis::L2ProjectionResult<parallel>>(
