@@ -137,8 +137,8 @@ OMP_NUM_THREADS=1 mpirun -n 4 ./Hertz3D -pp 1
 ```
 
 *(Note: for 3D regularized contact, direct `MUMPS` (`-s 0`) is the most robust
-out of the box; iterative solvers such as `HyprePCG` (`-s 6 -p 0`) with tight
-`-t 1e-12` tolerances should be paired with dynamic tolerance `-vt 1` or a looser `-t`.)*
+out of the box for small to medium sized problems. Iterative solvers such as `HyprePCG` (`-s 6 -p 0`) should be used with tight
+`-t 1e-12` tolerances.)*
 
 ### Key CLI Options (`--help` lists all options and defaults)
 | Flag | Long Option | Default | Description |
