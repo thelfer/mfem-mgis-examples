@@ -2,16 +2,16 @@
 // Parameters & Geometry for 2D Hertz Contact (Cylinder on Flat)
 // -----------------------------------------------------------------------------
 R  = 1; // Indenter radius
-W  = 2*R;  // Half-width of plane (using symmetry)
+W  = 2.5*R;  // Half-width of plane (using symmetry)
 W = Max(W,R);
-Hf = 0.9*R;  // Foundation/plane depth
-void_gap = 0.05*R; // Gap between indenter and foundation
+Hf = W;  // Foundation/plane depth
+void_gap = 0.01*R; // Gap between indenter and foundation
 arc_ratio = 0.5; // Percentage of arc length covered by third Medium
 
-lc = 0.05;  // Mesh characteristic length
-n_contact = 40; // Number of nodes in contact area
+lc = 0.1;  // Mesh characteristic length
+n_contact = 80; // Number of nodes in contact area
 N = n_contact - 1; // Number of elements in contact area
-n_void_thickness = 10; // Should be >= 2. Number of nodes in the void (along the thickness)  
+n_void_thickness = 2; // Should be >= 2. Number of nodes in the void (along the thickness)  
 
 // Foundation
 Point(1) = {0, -Hf, 0, lc};

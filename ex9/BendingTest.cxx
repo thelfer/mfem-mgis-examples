@@ -1,78 +1,55 @@
 /*!
  * \file   BendingTest.cxx
- * \brief
- * \author Thomas Helfer, Guillaume Latu
+ * \brief  2D plane-strain third-medium contact benchmark: beam bending between
+ *         two rigid/curved bodies.
+ * \author Thomas Helfer, Guillaume Latu, Nicolas Ségala
  * \date   06/04/2021
  */
 
-// #include <memory>
 #include <cstdlib>
-#include <fstream>
 #include <iostream>
-#include "mfem/general/optparser.hpp"
-// #include "mfem/fem/datacollection.hpp"
-// #include "MFEMMGIS/Simulation.hxx"
+#include <string>
+#include <vector>
+
 #include "MFEMMGIS/L2Projection.hxx"
 #include "MFEMMGIS/LinearSolverFactory.hxx"
-#include "MFEMMGIS/Material.hxx"
 #include "MFEMMGIS/MechanicalPostProcessings.hxx"
-#include "MFEMMGIS/NonLinearEvolutionProblem.hxx"
 #include "MFEMMGIS/PostProcessing/PointsSetCurvesWriter.hxx"
-// #include "MFEMMGIS/ParaviewExportIntegrationPointResultsAtNodes.hxx"
-
-#include "MFEMMGIS/Config.hxx"
-
-#include "MFEMMGIS/Profiler.hxx"
-
-#include <sys/time.h>
-#include <sys/resource.h>
+#include "mfem/fem/datacollection.hpp"
 
 #include "ThirdMediumUtils.hxx"
 
-int main(int argc, char **argv) {
-  //
+int main(int argc, char** argv) {
   constexpr const auto dim = mfem_mgis::size_type{2};
-  constexpr auto nsteps = mfem_mgis::size_type{50};
+  constexpr auto default_nsteps = mfem_mgis::size_type{50};
   constexpr auto H = mfem_mgis::real{0.6};
   constexpr auto te = mfem_mgis::real{1};
   constexpr auto Ks = mfem_mgis::real{200e9};
   constexpr auto Gs = mfem_mgis::real{200e9};
   constexpr auto E = mfem_mgis::real{210e9};
   constexpr auto nu = mfem_mgis::real{0.3};
-  // Initialize mfem_mgis (it includes a call to MPI_Init)
+
   mfem_mgis::initialize(argc, argv);
-  /// feenableexcept(FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW); // DEBUG
-  // options treatment (contains default values for the parameters. Default
-  // values are in the header ThirdMediumUtils.hxx)
+
   thirdmedium_utils::TestParameters p;
   p.mesh_file = "bending.msh";
-  mfem::OptionsParser args = parse_options(p, argc, argv);
+  auto args = thirdmedium_utils::parse_options(p, argc, argv);
+  const auto nsteps = (p.nbsteps > 0) ? p.nbsteps : default_nsteps;
+
   if (mfem_mgis::isMPIMainProcessForDefaultCommunicator()) {
     args.PrintOptions(std::cout);
     std::cout << "Parallel : " << p.parallel << '\n';
   }
-  //
-  auto factor = mfem_mgis::real{p.gamma};
-  //
-  // init timers (deprecated)
-  // mfem_mgis::Profiler::timers::init_timers();
 
   auto ctx = mfem_mgis::Context{};
   auto or_die = ctx.getFatalFailureHandler();
-
-  // init timers
   ctx.enableProfiling(true);
 
-  const char *behaviour1 = "Elasticity";
-  const char *behaviour2 = "ThirdMediumContactHyperElasticBehaviour";
-  std::string library = p.library;
-#if defined(MFEM_USE_MUMPS) && defined(MFEM_USE_MPI)
-  constexpr bool parallel = true;
-#else
-  constexpr bool parallel = false;
-#endif
+  const char* behaviour1 = "Elasticity";
+  const char* behaviour2 = "ThirdMediumContactHyperElasticBehaviour";
+  constexpr bool parallel = thirdmedium_utils::kDefaultParallel;
 
-  // the non linear problem
+  // Line along the bottom surface of the beam for displacement curve extraction
   auto lOA = mfem_mgis::dict{
       {"Line",
        mfem_mgis::dict{
@@ -81,6 +58,7 @@ int main(int argc, char **argv) {
            {"Discretization",
             mfem_mgis::dict{
                 {"Uniform", mfem_mgis::dict{{"NumberOfPoints", 20}}}}}}}};
+
   auto mechanics =
       mfem_mgis::construct<mfem_mgis::NonLinearEvolutionProblem>(
           ctx,
@@ -89,6 +67,7 @@ int main(int argc, char **argv) {
               {"FiniteElementFamily", "H1"},
               {"FiniteElementOrder", p.order},
               {"UnknownsSize", dim},
+              {"FiniteElementSpaceOrdering", "byVDIM"},
               {"NumberOfUniformRefinements", p.parallel ? p.refinement : 0},
               {"Hypothesis", "PlaneStrain"},
               {"Points", mfem_mgis::dict{{"O", mfem_mgis::list{0, 0.55}},
@@ -97,63 +76,42 @@ int main(int argc, char **argv) {
               {"Parallel", p.parallel}}) |
       or_die;
 
-  // Mesh and memory info
   thirdmedium_utils::print_mesh_information(
       mechanics.getImplementation<parallel>());
   thirdmedium_utils::print_memory_footprint("After_problem:");
   thirdmedium_utils::save_unknowns_info(mechanics.getImplementation<parallel>(),
                                         p.output_dir);
 
-  //
-  auto faltus_parameters = mfem_mgis::Parameters{
-      {"Regularization",
-       mfem_mgis::Parameters{
-           {"Faltus2026",
-            mfem_mgis::Parameters{{"PenalizationCoefficient", p.alpha}}}}}};
+  const auto factor = mfem_mgis::real{p.gamma};
+  const auto faltus_parameters =
+      thirdmedium_utils::make_faltus_parameters(p.alpha);
 
-  //  mechanics.addBehaviourIntegrator(ctx, "Mechanics", "VOID1", library,
-  //  behaviour2) | or_die; mechanics.addBehaviourIntegrator(ctx, "Mechanics",
-  //  "VOID2", library, behaviour2) | or_die;
-
-  mechanics.addBehaviourIntegrator(ctx, "Mechanics", "VOID1", library,
+  mechanics.addBehaviourIntegrator(ctx, "Mechanics", "VOID1", p.library,
                                    behaviour2, faltus_parameters) |
       or_die;
-  mechanics.addBehaviourIntegrator(ctx, "Mechanics", "VOID2", library,
+  mechanics.addBehaviourIntegrator(ctx, "Mechanics", "VOID2", p.library,
                                    behaviour2, faltus_parameters) |
       or_die;
-
-  mechanics.addBehaviourIntegrator(ctx, "Mechanics", "POUTRE", library,
+  mechanics.addBehaviourIntegrator(ctx, "Mechanics", "POUTRE", p.library,
                                    behaviour1) |
       or_die;
 
-  // material proprerties
-  for (const auto &n : {"VOID1", "VOID2"}) {
-    auto &m = mechanics.getMaterial(ctx, n, 0) | or_die;
-    setMaterialProperty(ctx, m.s0, "BulkModulus", factor * Ks) | or_die;
-    setMaterialProperty(ctx, m.s1, "BulkModulus", factor * Ks) | or_die;
-    setMaterialProperty(ctx, m.s0, "ShearModulus", factor * Gs) | or_die;
-    setMaterialProperty(ctx, m.s1, "ShearModulus", factor * Gs) | or_die;
-  }
-  auto &m = mechanics.getMaterial(ctx, "POUTRE", 0) | or_die;
-  setMaterialProperty(ctx, m.s0, "YoungModulus", E) | or_die;
-  setMaterialProperty(ctx, m.s1, "YoungModulus", E) | or_die;
-  setMaterialProperty(ctx, m.s0, "PoissonRatio", nu) | or_die;
-  setMaterialProperty(ctx, m.s1, "PoissonRatio", nu) | or_die;
+  thirdmedium_utils::set_third_medium_properties(
+      ctx, mechanics, {"VOID1", "VOID2"}, factor * Ks, factor * Gs);
+  thirdmedium_utils::set_elastic_properties(ctx, mechanics, {"POUTRE"}, E, nu);
 
-  // boundary conditions
-  for (const auto &n : {"LPOUG", "LVOI1G", "LVOI1D", "LBOD1D"}) {
+  // Boundary conditions
+  for (const auto& n : {"LPOUG", "LVOI1G", "LBOD1D"}) {
     mechanics.addUniformDirichletBoundaryCondition(
         ctx, {{"Boundary", n}, {"Component", 0}}) |
         or_die;
   }
-  mechanics.addUniformDirichletBoundaryCondition(ctx, {{"Boundary", "LBOD1D"},
-                                                       {"Component", 1},
-                                                       {"LoadingEvolution",
-                                                        [](const auto t) {
-                                                          const auto u =
-                                                              -H * (t / te);
-                                                          return u;
-                                                        }}}) |
+  mechanics.addUniformDirichletBoundaryCondition(
+      ctx,
+      {{"Boundary", "LBOD1D"},
+       {"Component", 1},
+       {"LoadingEvolution",
+        [H, te](const auto t) { return -H * (t / te); }}}) |
       or_die;
   mechanics.addUniformDirichletBoundaryCondition(
       ctx, {{"Boundary", "LBOD2H"}, {"Component", 0}}) |
@@ -162,58 +120,32 @@ int main(int argc, char **argv) {
       ctx, {{"Boundary", "LBOD2H"}, {"Component", 1}}) |
       or_die;
 
-  // solving the problem
-  mechanics.setPredictionPolicy(
-      {.strategy =
-           mfem_mgis::PredictionStrategy::BEGINNING_OF_TIME_STEP_PREDICTION});
+  auto solverParameters =
+      thirdmedium_utils::configure_solvers(ctx, mechanics, p);
 
-  // mfem_mgis::PredictionStrategy::
-  //     CONSTANT_GRADIENTS_INTEGRATION_PREDICTION});
-
-  mechanics.setSolverParameters(
-      ctx, {{"VerbosityLevel", p.verbosity_level},
-            {"RelativeTolerance", 1e-4},
-            {"AbsoluteTolerance", 0.},
-            {"MaximumNumberOfIterations", p.newton_iterations}}) |
-      or_die;
-
-  // returns the solver parameters and sets the solver name string and number of
-  // iterations in the struct p.
-  auto solverParameters = thirdmedium_utils::set_solver_parameters(p);
-
-  // returns the preconditioner parameters and sets the preconditioner string in
-  // the struct p.
-  mfem_mgis::Parameters prec =
-      thirdmedium_utils::set_preconditioner_parameters(p);
-
-  // Print out TestParameters once the solver has been selectioned
-  if (mfem_mgis::isMPIMainProcessForDefaultCommunicator()) std::cout << p << '\n';
-
-  // selection of the linear solver
-  if constexpr (parallel) {
-    if (p.preconditioner != -1 &&
-        p.solver != 0)  // Solver 0 (MUMPS) doesn't need a preconditioner (error
-                        // is thrown otherwise)
-      solverParameters.insert(mfem_mgis::may_throw,
-                              mfem_mgis::Parameters{{"Preconditioner", prec}});
-
-    mechanics.setLinearSolver(ctx, p.solver_name, solverParameters) | or_die;
-
-    // mechanics.setLinearSolver(ctx, p.solver_name, solverParameters) | or_die;
-  } else {
-    mechanics.setLinearSolver(ctx, "UMFPackSolver", {}) | or_die;
-  }
-  //
-  // Enable or disable post-processing for benchmarks
   if (p.post_processing) {
     mechanics.addPostProcessing(
         ctx, "ParaviewExportResults",
-        {{"OutputFileName", p.output_dir + std::string("displacements")}}) |
+        {{"OutputFileName", p.output_dir + "displacements"}}) |
         or_die;
+
+    auto results =
+        std::vector<mfem_mgis::Parameter>{"StressExport", "JacobiExport"};
+    auto third_medium_materials =
+        std::vector<mfem_mgis::Parameter>{"VOID1", "VOID2"};
+    mechanics.addPostProcessing(
+        ctx, "ParaviewExportIntegrationPointResultsAtNodes",
+        {{"OutputFileName", p.output_dir + "ResultsAtNodes"},
+         {"Materials", third_medium_materials},
+         {"Results", results}}) |
+        or_die;
+
     mechanics.addPostProcessing(
         ctx, "ComputeResultantForceOnBoundary",
-        {{"Boundary", "LPOUV"}, {"OutputFileName", "force.txt"}}) |
+        {{"Boundary", "LPOUV"}, {"OutputFileName", p.output_dir + "force.txt"}}) |
         or_die;
+
+    // Extract displacement profile along the bottom of the beam
     auto fed = mechanics.getFiniteElementDiscretization();
     auto& fes = fed.getFiniteElementSpace<parallel>();
     auto f =
@@ -221,28 +153,32 @@ int main(int argc, char **argv) {
     f->MakeTRef(&fes, mechanics.getUnknowns(mfem_mgis::ets), 0);
     auto line_curve = mfem_mgis::make_shared<mfem_mgis::PointsSetCurvesWriter>(
                           ctx, fed.getFiniteElementSpacesManager(),
-                          mfem_mgis::dict{{"File", "displacement-bottom.txt"},
-                                          {"Precision", 14},
-                                          {"PointsSet", "lOA"},
-                                          {"ExportCurvilinearAbscissa", true},
-                                          {"ExportCoordinates", false}}) |
+                          mfem_mgis::dict{
+                              {"File", p.output_dir + "displacement-bottom.txt"},
+                              {"Precision", 14},
+                              {"PointsSet", "lOA"},
+                              {"ExportCurvilinearAbscissa", true},
+                              {"ExportCoordinates", false}}) |
                       or_die;
     line_curve->add(ctx, "Displacement", *f) | or_die;
     line_curve->writeFileHeader(ctx) | or_die;
-    mechanics.addPostProcessing(ctx, [&ctx, &or_die, line_curve, f](
-                                         const mfem_mgis::real t,
-                                         const mfem_mgis::real dt) {
-      f->SetFromTrueVector(); // update the values of the grid function
-      line_curve->writeValues(ctx, {.begin = t, .end = t + dt, .dt = dt},
-                              mfem_mgis::ets) |
-          or_die;
-    }) | or_die;
-    // stress and von Mises stress
+    mechanics.addPostProcessing(
+        ctx, [&ctx, &or_die, line_curve, f](const mfem_mgis::real t,
+                                            const mfem_mgis::real dt) {
+          f->SetFromTrueVector();
+          line_curve->writeValues(ctx, {.begin = t, .end = t + dt, .dt = dt},
+                                  mfem_mgis::ets) |
+              or_die;
+        }) |
+        or_die;
+
+    // L2 projection of Cauchy stress and von Mises stress on the beam
+    auto& m_beam = mechanics.getMaterial(ctx, "POUTRE", 0) | or_die;
     auto stress = mfem_mgis::make_shared<mfem_mgis::PartialQuadratureFunction>(
-                      ctx, m.getPartialQuadratureSpacePointer(), 4) |
+                      ctx, m_beam.getPartialQuadratureSpace(), 4) |
                   or_die;
     auto vmises = mfem_mgis::make_shared<mfem_mgis::PartialQuadratureFunction>(
-                      ctx, m.getPartialQuadratureSpacePointer(), 1) |
+                      ctx, m_beam.getPartialQuadratureSpace(), 1) |
                   or_die;
     auto nodal_stress =
         mfem_mgis::make_shared<mfem_mgis::L2ProjectionResult<parallel>>(
@@ -255,7 +191,7 @@ int main(int argc, char **argv) {
                      or_die) |
         or_die;
     auto exporter = mfem_mgis::make_shared<mfem::ParaViewDataCollection>(
-                        ctx, "CauchyStress") |
+                        ctx, p.output_dir + "CauchyStress") |
                     or_die;
     exporter->SetDataFormat(mfem::VTKFormat::BINARY);
     if ((nodal_vmises->submesh.get() == nullptr) ||
@@ -272,17 +208,27 @@ int main(int argc, char **argv) {
          count = 0](const mfem_mgis::real t, const mfem_mgis::real dt) mutable {
           exporter->SetCycle(count++);
           exporter->SetTime(t + dt);
-          const auto &m = mechanics.getMaterial(ctx, "POUTRE", 0) | or_die;
+          const auto& m = mechanics.getMaterial(ctx, "POUTRE", 0) | or_die;
           mfem_mgis::computeCauchyStress(ctx, *stress, m, mfem_mgis::ets) |
               or_die;
           mfem_mgis::computeVonMisesEquivalentStress(ctx, *vmises, m,
                                                      mfem_mgis::ets) |
               or_die;
-          //
-          auto &lsf = mfem_mgis::LinearSolverFactory<parallel>::getFactory();
-          auto &fespace = mechanics.getFiniteElementDiscretization()
+          auto& lsf = mfem_mgis::LinearSolverFactory<parallel>::getFactory();
+          auto& fespace = mechanics.getFiniteElementDiscretization()
                               .getFiniteElementSpace<parallel>();
-          auto linear_solver = lsf.generate(ctx, "MUMPSSolver", fespace, {}) | or_die;
+          auto linear_solver = [&]() {
+            if constexpr (parallel) {
+              return lsf.generate(ctx, "MUMPSSolver", fespace, {}) | or_die;
+            } else {
+              return lsf.generate(
+                         ctx, "CGSolver", fespace,
+                         {{"RelativeTolerance", 1e-12},
+                          {"AbsoluteTolerance", 0.},
+                          {"MaximumNumberOfIterations", 1000}}) |
+                     or_die;
+            }
+          }();
           mfem_mgis::updateL2Projection(ctx, *nodal_stress, linear_solver,
                                         {*stress}) |
               or_die;
@@ -294,40 +240,14 @@ int main(int argc, char **argv) {
         or_die;
   }
 
-  std::vector<std::string> materials = {"VOID1", "VOID2"};
   thirdmedium_utils::setup_additional_convergence_criteria(
       mechanics, ctx, p, solverParameters, factor * Ks, factor * Gs,
-      std::move(materials));
+      {"VOID1", "VOID2"});
 
+  const auto t_end = (p.end_time > 0) ? mfem_mgis::real{p.end_time} : te;
   auto [exit_status, sim_output] =
-      thirdmedium_utils::run_solve(ctx, mechanics, 0, te, nsteps);
-  if (mfem_mgis::isMPIMainProcessForDefaultCommunicator()) {
-    std::cout << "Exit status : "
-              << (exit_status == mfem_mgis::ExitStatus::success ? "Success\n"
-                                                                : "Failed\n");
+      thirdmedium_utils::run_solve(ctx, mechanics, 0, t_end, nsteps);
 
-    std::ofstream status(p.output_dir + "run.status");
-
-    if (exit_status == mfem_mgis::ExitStatus::success) {
-      status << "SUCCESS\n";
-    } else {
-      status << "FAILED\n";
-    }
-
-    if (sim_output.has_value()) {
-      thirdmedium_utils::check_and_save_convergence_info(sim_output.value(),
-                                                         exit_status);
-    } else {
-      std::cout << "No value !!!!!!\n";
-    }
-  }
-
-  // print and write timetable
-  thirdmedium_utils::print_memory_footprint("After Solving:");
-  mfem_mgis::Profiler::OutputManager::printTimeTable(ctx);
-  mfem_mgis::Profiler::OutputManager::writeFile(
-      ctx, p.output_dir + mfem_mgis::Profiler::OutputManager::build_name());
-  std::flush(std::cout);
-  std::flush(std::cerr);
-  return EXIT_SUCCESS;
+  return thirdmedium_utils::finalize_simulation(ctx, p, exit_status,
+                                                sim_output);
 }

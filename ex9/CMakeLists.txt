@@ -1,98 +1,169 @@
-cmake_minimum_required(VERSION 3.13)
-project(ThirdMedium)
+cmake_minimum_required(VERSION 3.16)
 
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-
-# Require MFEM-MGIS
-find_package(MFEMMGIS REQUIRED)
-
-if(CMAKE_CONFIGURATION_TYPES)
-if (NOT TARGET check)
-add_custom_target(check COMMAND
-${CMAKE_CTEST_COMMAND} -T test -C $)
-endif(NOT TARGET check)
-else(CMAKE_CONFIGURATION_TYPES)
-if (NOT TARGET check)
-add_custom_target(check COMMAND
-${CMAKE_CTEST_COMMAND} -T test )
-endif(NOT TARGET check)
-endif(CMAKE_CONFIGURATION_TYPES)
-
-# Add the tools library for these files
-add_library(utils_lib STATIC ThirdMediumUtils.cxx)
-target_link_libraries(utils_lib mfem-mgis::MFEMMGIS)
-
-
-# Extract include path directly from the imported target
-get_target_property(MFEMMGIS_INC mfem-mgis::MFEMMGIS INTERFACE_INCLUDE_DIRECTORIES)
-
-# Search directly for the file without compiling test code
-find_file(ADDITIONAL_CRITERION_HEADER
-    NAMES MFEMMGIS/AbstractAdditionalConvergenceCriterion.hxx
-    PATHS ${MFEMMGIS_INC}
-    NO_DEFAULT_PATH
-)
-
-if(ADDITIONAL_CRITERION_HEADER)
-    message(STATUS ">>> [MFEM-MGIS] Additional convergence criterion: ENABLED (${ADDITIONAL_CRITERION_HEADER})")
-    target_compile_definitions(utils_lib PRIVATE MFEM_MGIS_HAS_ADDITIONAL_CONVERGENCE_CRITERION)
-else()
-    message(STATUS ">>> [MFEM-MGIS] Additional convergence criterion: DISABLED")
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(mfem-mgis-ex9 LANGUAGES CXX)
+  enable_testing()
 endif()
 
+if(NOT TARGET mfem-mgis::MFEMMGIS)
+  find_package(MFEMMGIS REQUIRED)
+endif()
 
-# Define the executable to build for this example
-add_executable(BendingTest BendingTest.cxx)
-target_link_libraries(BendingTest mfem-mgis::MFEMMGIS)
-target_link_libraries(BendingTest utils_lib)
+if(NOT TARGET check)
+  add_custom_target(check
+    COMMAND ${CMAKE_CTEST_COMMAND} -C $<CONFIGURATION> --output-on-failure)
+endif()
 
-add_executable(BendingTest3D BendingTest3D.cxx)
-target_link_libraries(BendingTest3D mfem-mgis::MFEMMGIS)
-target_link_libraries(BendingTest3D utils_lib)
+if(NOT DEFINED MFEM_MGIS_EXAMPLES_FULL_TESTS)
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../config/TestMode.cmake")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/../config/TestMode.cmake")
+  else()
+    set(MFEM_MGIS_EXAMPLES_TEST_MODE "auto" CACHE STRING
+      "Test mode when running ex9 standalone (auto, full, restricted)")
+    if(MFEM_MGIS_EXAMPLES_TEST_MODE STREQUAL "restricted")
+      set(MFEM_MGIS_EXAMPLES_FULL_TESTS OFF)
+    else()
+      set(MFEM_MGIS_EXAMPLES_FULL_TESTS ON)
+    endif()
+  endif()
+endif()
 
-add_executable(CShapeContact CShapeContact.cxx)
-target_link_libraries(CShapeContact mfem-mgis::MFEMMGIS)
-target_link_libraries(CShapeContact utils_lib)
+get_target_property(_ex9_mfem_mgis_inc mfem-mgis::MFEMMGIS
+  INTERFACE_INCLUDE_DIRECTORIES)
+set(_ex9_has_additional_criterion FALSE)
+if(_ex9_mfem_mgis_inc)
+  foreach(_inc IN LISTS _ex9_mfem_mgis_inc)
+    if(EXISTS "${_inc}/MFEMMGIS/NonLinearSolvers/AbstractAdditionalConvergenceCriterion.hxx")
+      set(_ex9_has_additional_criterion TRUE)
+      break()
+    endif()
+  endforeach()
+endif()
 
-add_executable(Hertz2D Hertz2D.cxx)
-target_link_libraries(Hertz2D mfem-mgis::MFEMMGIS)
-target_link_libraries(Hertz2D utils_lib)
+add_library(ex9_utils STATIC ThirdMediumUtils.cxx)
+target_link_libraries(ex9_utils PUBLIC mfem-mgis::MFEMMGIS)
+if(_ex9_has_additional_criterion)
+  target_compile_definitions(ex9_utils
+    PRIVATE MFEM_MGIS_HAS_ADDITIONAL_CONVERGENCE_CRITERION)
+endif()
 
-add_executable(Hertz3D Hertz3D.cxx)
-target_link_libraries(Hertz3D mfem-mgis::MFEMMGIS)
-target_link_libraries(Hertz3D utils_lib)
+find_program(MFRONT_EXECUTABLE mfront REQUIRED)
+set(_ex9_mfront_files
+  Elasticity.mfront
+  ElasticityHertz.mfront
+  ThirdMediumContactHyperElasticBehaviour.mfront)
+set(_ex9_copied_mfront_files)
+foreach(_mfront_file IN LISTS _ex9_mfront_files)
+  configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/${_mfront_file}"
+    "${CMAKE_CURRENT_BINARY_DIR}/${_mfront_file}"
+    COPYONLY)
+  list(APPEND _ex9_copied_mfront_files
+    "${CMAKE_CURRENT_BINARY_DIR}/${_mfront_file}")
+endforeach()
 
-# Copy needed file for execution
-file(COPY
-  ${PROJECT_SOURCE_DIR}/Elasticity.mfront
-  ${PROJECT_SOURCE_DIR}/ThirdMediumContactHyperElasticBehaviour.mfront
-  ${PROJECT_SOURCE_DIR}/meshes/beam_bending/msh_files/bending.msh
-  ${PROJECT_SOURCE_DIR}/meshes/beam_bending/msh_files/bending_quad.msh
-  ${PROJECT_SOURCE_DIR}/meshes/beam_bending/msh_files/bending3D.msh
-  ${PROJECT_SOURCE_DIR}/meshes/beam_bending/msh_files/bending3D_thin.msh
-  ${PROJECT_SOURCE_DIR}/meshes/cshape/msh_files/cshape.msh
-  ${PROJECT_SOURCE_DIR}/meshes/cshape/msh_files/cshape_full.msh
-  ${PROJECT_SOURCE_DIR}/meshes/cshape/msh_files/point_load_approx.msh
-  ${PROJECT_SOURCE_DIR}/meshes/cshape/msh_files/point_load_approx_full.msh
-  ${PROJECT_SOURCE_DIR}/meshes/hertz/msh_files/hertz2D_test.msh
-  ${PROJECT_SOURCE_DIR}/meshes/hertz/msh_files/hertz3D_test.msh
-  ${PROJECT_SOURCE_DIR}/meshes/hertz/msh_files/hertz3D_test_refined.msh
-  ${PROJECT_SOURCE_DIR}/Hertz3D.cxx
-  ${PROJECT_SOURCE_DIR}/meshes/hertz/geo_files/hertz3D_test.geo
-  ${PROJECT_SOURCE_DIR}/hertz_validation.py
-  ${PROJECT_SOURCE_DIR}/visualize_displacements.py
-  DESTINATION ${PROJECT_BINARY_DIR})
-
-# Use mfront to generate libBehaviour.so
+set(_ex9_behaviour_lib
+  "${CMAKE_CURRENT_BINARY_DIR}/src/libBehaviour${CMAKE_SHARED_LIBRARY_SUFFIX}")
 add_custom_command(
-  OUTPUT "src/libBehaviour.so"
-  COMMAND mfront --obuild --interface=generic ${PROJECT_BINARY_DIR}/ThirdMediumContactHyperElasticBehaviour.mfront ${PROJECT_BINARY_DIR}/Elasticity.mfront DEPENDS ${PROJECT_BINARY_DIR}/Elasticity.mfront  ${PROJECT_BINARY_DIR}/ThirdMediumContactHyperElasticBehaviour.mfront
-  COMMENT "Performing mfront code generation")
+  OUTPUT "${_ex9_behaviour_lib}"
+  COMMAND "${MFRONT_EXECUTABLE}" --obuild --interface=generic
+          ${_ex9_mfront_files}
+  DEPENDS ${_ex9_copied_mfront_files}
+  WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+  COMMENT "Compiling MFront behaviours for ex9")
 add_custom_target(generate-libBehaviour-ex9 ALL
-   DEPENDS "src/libBehaviour.so")
+  DEPENDS "${_ex9_behaviour_lib}")
 
-add_test(NAME BendingTest   COMMAND ./BendingTest   -pp 1 -m bending.msh)
-add_test(NAME BendingTest3D COMMAND ./BendingTest3D -pp 1 -m bending3D_thin.msh)
-add_test(NAME CShapeContact COMMAND ./CShapeContact -pp 1 -m cshape.msh)
+set(_ex9_mesh_files
+  meshes/beam_bending/msh_files/bending.msh
+  meshes/beam_bending/msh_files/bending_cushion.msh
+  meshes/beam_bending/msh_files/bending_quad.msh
+  meshes/beam_bending/msh_files/bending_quad_regular.msh
+  meshes/beam_bending/msh_files/bending3D.msh
+  meshes/beam_bending/msh_files/bending3D_thin.msh
+  meshes/beam_bending/msh_files/bending3D_quad.msh
+  meshes/beam_bending/msh_files/bending3D_quad_v2_medium_ref.msh
+  meshes/beam_bending/msh_files/bending3D_quad_v2.msh
+  meshes/beam_bending/msh_files/bending3D_quad_v2_high.msh
+  meshes/beam_bending/msh_files/bending3D_refined.msh
+  meshes/beam_bending/msh_files/bending3D_tetrahedral.msh
+  meshes/cshape/msh_files/cshape.msh
+  meshes/cshape/msh_files/cshape_full.msh
+  meshes/cshape/msh_files/cshape_full_regular.msh
+  meshes/cshape/msh_files/point_load_approx.msh
+  meshes/cshape/msh_files/point_load_approx_full.msh
+  meshes/hertz/msh_files/hertz2D_test.msh
+  meshes/hertz/msh_files/hertz3D_test.msh
+  meshes/hertz/msh_files/hertz3D_test_refined.msh)
+foreach(_mesh_rel IN LISTS _ex9_mesh_files)
+  get_filename_component(_mesh_name "${_mesh_rel}" NAME)
+  configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/${_mesh_rel}"
+    "${CMAKE_CURRENT_BINARY_DIR}/${_mesh_name}"
+    COPYONLY)
+endforeach()
 
+set(_ex9_aux_files
+  Hertz2D.cxx
+  Hertz3D.cxx
+  meshes/hertz/geo_files/hertz2D_test.geo
+  meshes/hertz/geo_files/hertz3D_test.geo
+  hertz_validation.py
+  hertz2D_validation.py
+  hertz_pressure.py
+  hertz2D.gp
+  hertz3D.gp
+  visualize_displacements.py
+  linear_iterations.py)
+foreach(_aux_rel IN LISTS _ex9_aux_files)
+  get_filename_component(_aux_name "${_aux_rel}" NAME)
+  configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/${_aux_rel}"
+    "${CMAKE_CURRENT_BINARY_DIR}/${_aux_name}"
+    COPYONLY)
+endforeach()
+
+set(_ex9_executables
+  BendingTest
+  BendingTest3D
+  CShapeContact
+  Hertz2D
+  Hertz3D)
+foreach(_exe IN LISTS _ex9_executables)
+  add_executable(${_exe} "${_exe}.cxx")
+  target_link_libraries(${_exe} PRIVATE ex9_utils mfem-mgis::MFEMMGIS)
+  add_dependencies(check ${_exe})
+endforeach()
+add_dependencies(check generate-libBehaviour-ex9)
+
+function(add_ex9_test test_name)
+  if(MPIEXEC_EXECUTABLE)
+    add_test(
+      NAME "${test_name}"
+      COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
+              ${MPIEXEC_PREFLAGS} $<TARGET_FILE:${test_name}>
+              ${ARGN} -d "ctest-output-${test_name}/" -pp 0)
+  else()
+    add_test(
+      NAME "${test_name}"
+      COMMAND $<TARGET_FILE:${test_name}>
+              ${ARGN} -d "ctest-output-${test_name}/" -pp 0)
+  endif()
+  set_tests_properties("${test_name}" PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    ENVIRONMENT "OMP_NUM_THREADS=1")
+endfunction()
+
+if(MFEM_MGIS_EXAMPLES_FULL_TESTS)
+  add_ex9_test(BendingTest)
+  add_ex9_test(BendingTest3D)
+  add_ex9_test(CShapeContact)
+  add_ex9_test(Hertz2D)
+  add_ex9_test(Hertz3D)
+else()
+  add_ex9_test(BendingTest -te 0.1 -ns 5)
+  add_ex9_test(BendingTest3D -te 0.06 -ns 3)
+  add_ex9_test(CShapeContact -te 0.1 -ns 5)
+  add_ex9_test(Hertz2D -te 0.1 -ns 5)
+  add_ex9_test(Hertz3D -te 0.06 -ns 3)
+endif()
