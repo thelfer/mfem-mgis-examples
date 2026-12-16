@@ -77,7 +77,6 @@ add_custom_target(generate-libBehaviour-ex9 ALL
 set(_ex9_mesh_files
   meshes/beam_bending/msh_files/bending.msh
   meshes/beam_bending/msh_files/bending3D_thin.msh
-  meshes/cshape/msh_files/cshape.msh
   meshes/cshape/msh_files/point_load_approx_full.msh
   meshes/hertz/msh_files/hertz2D_test.msh
   meshes/hertz/msh_files/hertz3D_test.msh)
