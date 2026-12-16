@@ -76,25 +76,11 @@ add_custom_target(generate-libBehaviour-ex9 ALL
 
 set(_ex9_mesh_files
   meshes/beam_bending/msh_files/bending.msh
-  meshes/beam_bending/msh_files/bending_cushion.msh
-  meshes/beam_bending/msh_files/bending_quad.msh
-  meshes/beam_bending/msh_files/bending_quad_regular.msh
-  meshes/beam_bending/msh_files/bending3D.msh
   meshes/beam_bending/msh_files/bending3D_thin.msh
-  meshes/beam_bending/msh_files/bending3D_quad.msh
-  meshes/beam_bending/msh_files/bending3D_quad_v2_medium_ref.msh
-  meshes/beam_bending/msh_files/bending3D_quad_v2.msh
-  meshes/beam_bending/msh_files/bending3D_quad_v2_high.msh
-  meshes/beam_bending/msh_files/bending3D_refined.msh
-  meshes/beam_bending/msh_files/bending3D_tetrahedral.msh
   meshes/cshape/msh_files/cshape.msh
-  meshes/cshape/msh_files/cshape_full.msh
-  meshes/cshape/msh_files/cshape_full_regular.msh
-  meshes/cshape/msh_files/point_load_approx.msh
   meshes/cshape/msh_files/point_load_approx_full.msh
   meshes/hertz/msh_files/hertz2D_test.msh
-  meshes/hertz/msh_files/hertz3D_test.msh
-  meshes/hertz/msh_files/hertz3D_test_refined.msh)
+  meshes/hertz/msh_files/hertz3D_test.msh)
 foreach(_mesh_rel IN LISTS _ex9_mesh_files)
   get_filename_component(_mesh_name "${_mesh_rel}" NAME)
   configure_file(
