@@ -6,8 +6,8 @@ automatic_declaration_of_the_temperature_as_first_external_state_variable:
 @Author Thomas Helfer;
 @Date 23/11/06;
 @Description{
- A very first test 
- (the most simple one in fact).
+  Isotropic linear elasticity with logarithmic (Hencky) finite strain measure
+  and auxiliary state variables for ParaView export.
 }
 
 @StrainMeasure Hencky;
@@ -15,26 +15,41 @@ automatic_declaration_of_the_temperature_as_first_external_state_variable:
 // Material properties
 @MaterialProperty stress young;
 young.setGlossaryName("YoungModulus");
-@MaterialProperty real   nu;
+@MaterialProperty real nu;
 nu.setGlossaryName("PoissonRatio");
 
-// Lame Coefficients
-@LocalVariable stress lambda,mu;
+// Lame coefficients
+@LocalVariable stress lambda, mu;
 
-@InitLocalVariables{
-  lambda = computeLambda(young,nu);
-  mu = computeMu(young,nu);
+// Auxiliary state variables for ParaView export
+@AuxiliaryStateVariable stress W;
+W.setEntryName("StressExport");
+
+@AuxiliaryStateVariable real Jac;
+Jac.setEntryName("JacobiExport");
+
+@AuxiliaryStateVariable stress SigYY;
+SigYY.setEntryName("StressYY");
+
+@InitLocalVariables {
+  lambda = computeLambda(young, nu);
+  mu = computeMu(young, nu);
 }
 
-@PredictionOperator{
-  static_cast<void>(smt); // remove unused variable warning
-  computeAlteredElasticStiffness<hypothesis,real>::exe(Dt,lambda,mu);
+@PredictionOperator {
+  static_cast<void>(smt);  // remove unused variable warning
+  computeAlteredElasticStiffness<hypothesis, real>::exe(Dt, lambda, mu);
 }
 
 @ProvidesSymmetricTangentOperator;
-@Integrator{
-  sig = lambda*trace(eto+deto)*StrainStensor::Id()+2*mu*(eto+deto);
-  if(computeTangentOperator_){
-    Dt = lambda*Stensor4::IxI()+2*mu*Stensor4::Id();
+@Integrator {
+  const auto eps = eto + deto;
+  sig = lambda * trace(eps) * StrainStensor::Id() + 2 * mu * eps;
+  SigYY = sig(1);  // index 1 = yy in plane strain and 3D
+  W = 0.5 * (sig | eps);
+  Jac = exp(trace(eps));
+
+  if (computeTangentOperator_) {
+    Dt = lambda * Stensor4::IxI() + 2 * mu * Stensor4::Id();
   }
 }

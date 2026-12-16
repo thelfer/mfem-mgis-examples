@@ -32,7 +32,7 @@ from paraview.simple import *
 # User configuration
 # ============================================================
 
-DEFAULT_FILE = "displacements/displacements.pvd"
+DEFAULT_FILE = "output/displacements/displacements.pvd"
 
 DISPLACEMENT_FIELD = "u"
 
@@ -143,10 +143,25 @@ if is_2D:
     source = calculator
 
 else:
+    print("Creating 3D displacement vector")
 
-    source = reader
+    calculator = Calculator(
+        Input=reader
+    )
 
-    displacement_array = DISPLACEMENT_FIELD
+    calculator.ResultArrayName = "u_3D"
+
+    # Works with standard ParaView component notation
+    calculator.Function = (
+        "u_X*iHat + u_Y*jHat + u_Z*kHat"
+    )
+
+    UpdatePipeline()
+
+
+    source = calculator
+
+    displacement_array = "u_3D"
 
 
 # ============================================================
