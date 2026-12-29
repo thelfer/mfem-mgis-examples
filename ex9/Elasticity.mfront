@@ -1,0 +1,55 @@
+@DSL Default{
+automatic_declaration_of_the_temperature_as_first_external_state_variable:
+  false
+};
+@Behaviour Elasticity;
+@Author Thomas Helfer;
+@Date 23/11/06;
+@Description{
+  Isotropic linear elasticity with logarithmic (Hencky) finite strain measure
+  and auxiliary state variables for ParaView export.
+}
+
+@StrainMeasure Hencky;
+
+// Material properties
+@MaterialProperty stress young;
+young.setGlossaryName("YoungModulus");
+@MaterialProperty real nu;
+nu.setGlossaryName("PoissonRatio");
+
+// Lame coefficients
+@LocalVariable stress lambda, mu;
+
+// Auxiliary state variables for ParaView export
+@AuxiliaryStateVariable stress W;
+W.setEntryName("StressExport");
+
+@AuxiliaryStateVariable real Jac;
+Jac.setEntryName("JacobiExport");
+
+@AuxiliaryStateVariable stress SigYY;
+SigYY.setEntryName("StressYY");
+
+@InitLocalVariables {
+  lambda = computeLambda(young, nu);
+  mu = computeMu(young, nu);
+}
+
+@PredictionOperator {
+  static_cast<void>(smt);  // remove unused variable warning
+  computeAlteredElasticStiffness<hypothesis, real>::exe(Dt, lambda, mu);
+}
+
+@ProvidesSymmetricTangentOperator;
+@Integrator {
+  const auto eps = eto + deto;
+  sig = lambda * trace(eps) * StrainStensor::Id() + 2 * mu * eps;
+  SigYY = sig(1);  // index 1 = yy in plane strain and 3D
+  W = 0.5 * (sig | eps);
+  Jac = exp(trace(eps));
+
+  if (computeTangentOperator_) {
+    Dt = lambda * Stensor4::IxI() + 2 * mu * Stensor4::Id();
+  }
+}
